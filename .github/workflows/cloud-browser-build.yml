@@ -1,0 +1,108 @@
+name: Cloud browser build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Check required private build input
+        env:
+          INPUT_URL: ${{ secrets.CRICKET07_INPUT_ARCHIVE_URL }}
+        run: |
+          if [ -z "$INPUT_URL" ]; then
+            echo "::error::Add the repository Actions secret CRICKET07_INPUT_ARCHIVE_URL with a temporary HTTPS download URL for your own compatible game executable archive."
+            exit 1
+          fi
+
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install translator dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install capstone pefile
+
+      - name: Set up Java for Ghidra
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Download Ghidra
+        run: |
+          python - <<'PY'
+          import json, urllib.request
+          api = "https://api.github.com/repos/NationalSecurityAgency/ghidra/releases/latest"
+          req = urllib.request.Request(api, headers={"Accept": "application/vnd.github+json", "User-Agent": "cricket07-cloud-build"})
+          with urllib.request.urlopen(req) as r:
+              release = json.load(r)
+          assets = [a for a in release["assets"] if a["name"].endswith(".zip") and "_PUBLIC" in a["name"]]
+          if not assets:
+              raise SystemExit("No public Ghidra ZIP asset found in the latest release")
+          asset = assets[0]
+          print("Downloading", asset["name"])
+          urllib.request.urlretrieve(asset["browser_download_url"], "/tmp/ghidra.zip")
+          PY
+          mkdir -p "$RUNNER_TEMP/ghidra"
+          unzip -q /tmp/ghidra.zip -d "$RUNNER_TEMP/ghidra"
+          GHIDRA_DIR="$(find "$RUNNER_TEMP/ghidra" -mindepth 1 -maxdepth 1 -type d | head -1)"
+          echo "GHIDRA=$GHIDRA_DIR" >> "$GITHUB_ENV"
+
+      - name: Set up Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: latest
+          actions-cache-folder: emsdk-cache
+
+      - name: Download private game input archive
+        env:
+          INPUT_URL: ${{ secrets.CRICKET07_INPUT_ARCHIVE_URL }}
+        run: |
+          mkdir -p work/game
+          curl --fail --location --silent --show-error "$INPUT_URL" --output /tmp/game-input.zip
+          unzip -q /tmp/game-input.zip -d work/game
+          EXE="$(find work/game -type f \( -iname 'Cricket07.exe' -o -iname '*.exe' \) | head -1)"
+          if [ -z "$EXE" ]; then
+            echo "::error::The private archive must contain the compatible, unprotected Cricket 07 executable."
+            exit 1
+          fi
+          echo "GAME_EXE=$EXE" >> "$GITHUB_ENV"
+
+      - name: Analyze executable and translate game code
+        run: |
+          mkdir -p work
+          GHIDRA="$GHIDRA" ghidra/export.sh "$GAME_EXE" work/functions.json
+          python3 -I translator/x86toc.py "$GAME_EXE" work/functions.json out_all --all --per-file 300 --patches profiles/cricket07.patches.json
+
+      - name: Compile browser WebAssembly
+        env:
+          PROFILE: profiles/cricket07.h
+        run: |
+          emcc --version
+          ./build_web.sh
+
+      - name: Assemble static website
+        run: |
+          ./web/make_site.sh site
+          test -s site/index.html
+          test -s site/build/recomp.js
+          test -s site/build/recomp.wasm
+
+      - name: Upload browser build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cricket07-browser-site
+          path: site/
+          if-no-files-found: error
+          retention-days: 7
