@@ -74,6 +74,18 @@
   @media (prefers-reduced-motion: reduce) { .view > * { animation: none; } }
 
   .brand { margin: 0 auto 10px; font-size: 34px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; }
+  .edition-chip {
+    display: inline-flex; align-items: center; gap: 7px;
+    margin: 0 auto 10px; padding: 5px 10px;
+    border: 1px solid rgba(74, 222, 128, .28); border-radius: 999px;
+    background: rgba(74, 222, 128, .08); color: #86efac;
+    font-size: 10px; font-weight: 700; letter-spacing: .14em;
+    text-transform: uppercase;
+  }
+  .edition-chip::before {
+    content: ""; width: 6px; height: 6px; border-radius: 50%;
+    background: #4ade80; box-shadow: 0 0 10px rgba(74, 222, 128, .7);
+  }
   .tagline { margin: 0 0 22px; color: var(--muted); }
   .small { font-size: 12.5px; color: var(--faint); }
   .title { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
@@ -416,7 +428,8 @@
       <!-- home: solo or online -->
       <section id="view-home" class="view hidden">
         <h1 class="brand">Cricket 07</h1>
-        <p class="tagline">Pick how you want to play.</p>
+        <p class="edition-chip">Modern Matchday · 2026 Concept</p>
+        <p class="tagline">The classic game. A fresher matchday.</p>
         <div class="choices">
           <button id="play" class="choice">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
